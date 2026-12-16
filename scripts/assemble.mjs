@@ -181,6 +181,8 @@ config[`extension_${info.name}_enable`] = true;
 config.show_splash = "init";
 // 联机地址会自动填成当前网站，不需要每次询问邀请链接
 ((config.mode_config ??= {}).connect ??= {}).read_clipboard = false;
+// 上游默认没有背景，换成和十周年UI 风格一致的“新杀”
+if (await fs.stat(path.join(work, "image/background/xinsha_bg.jpg")).catch(() => null)) config.image_background = "xinsha_bg";
 // 直接用十周年UI 推荐的布局，省去首次启动的询问弹窗
 const constants = await fs.readFile(path.join(extensionDir, "src/core/constants.js"), "utf8").catch(() => "");
 const alias = constants.match(/([\w$]+) as RECOMMENDED_LAYOUT\b/)?.[1] ?? "RECOMMENDED_LAYOUT";
@@ -193,6 +195,8 @@ console.log(`  默认布局 ${config.layout}`);
 // 5. 上游的即时编译 worker 只对 localhost 生效，但在其他地址上会弹窗报错或多刷新一次，所以直接跳过
 const scopeLine = 'const scope = new URL("./", location.href).toString();';
 await replaceInFile(path.join(work, "index.html"), scopeLine, `if (!["localhost", "127.0.0.1"].includes(location.hostname)) return;\n  ${scopeLine}`);
+
+await fs.appendFile(path.join(work, "index.html"), await fs.readFile(path.join(root, "client/loading.html"), "utf8"));
 
 // 6. 平台接入脚本
 await fs.access(path.join(work, "noname/init/browser.js"));

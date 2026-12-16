@@ -27,6 +27,21 @@ export default async function preload(context) {
 	const key = `${lib.configprefix}loadtime`;
 	if (!localStorage.getItem(key)) localStorage.setItem(key, "120000");
 
+	// 选完模式后上游又写死了 10 秒，手机上很容易误弹，点“确定”会关掉十周年UI，所以再多等 110 秒
+	const reset = lib.init.reset;
+	lib.init.reset = function () {
+		if (window.inSplash) return;
+		window.resetGameTimeout = setTimeout(() => reset.call(lib.init), 110_000);
+	};
+
+	// 本体用 player.setModeState 是否存在来判断模式有没有自定义的状态恢复（只有国战有）。
+	// 十周年UI 无条件包了一层，其他模式断线重连或旁观时就会调用不存在的原方法而报错，这里还原成不存在。
+	lib.arenaReady?.push(() => {
+		const { prototype } = lib.element.Player;
+		const wrapped = String(prototype.setModeState).includes("setModeState.apply");
+		if (wrapped && lib.config.mode !== "guozhan") delete prototype.setModeState;
+	});
+
 	await browserReady(context);
 
 	// 联机地址默认就是当前网站

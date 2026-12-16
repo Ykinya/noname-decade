@@ -1,0 +1,44 @@
+
+<!-- 首次打开要下载约 8 MB 代码，手机上会空白几十秒，这里显示进度，游戏界面出现后自动移除 -->
+<style>
+	#boot-loading {
+		position: fixed;
+		inset: 0;
+		z-index: 2147483647;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 14px;
+		background: #1d1a18;
+		color: #e8d9b5;
+		font: 16px/1.6 system-ui, sans-serif;
+		text-align: center;
+		pointer-events: none;
+	}
+	#boot-loading b {
+		font-size: 30px;
+		letter-spacing: 8px;
+		text-indent: 8px;
+	}
+</style>
+<div id="boot-loading">
+	<b>无名杀</b>
+	<div id="boot-progress">正在加载…</div>
+	<div>首次打开较慢，之后会快很多</div>
+</div>
+<script>
+	(function () {
+		var box = document.getElementById("boot-loading");
+		var text = document.getElementById("boot-progress");
+		performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(5000);
+		var timer = setInterval(function () {
+			if (document.querySelector("#splash, #arena")) {
+				clearInterval(timer);
+				box.remove();
+				return;
+			}
+			text.textContent = "正在加载… 已载入 " + performance.getEntriesByType("resource").length + " 个文件";
+		}, 300);
+	})();
+</script>

@@ -3,6 +3,7 @@
  */
 import assert from "node:assert/strict";
 import http from "node:http";
+import https from "node:https";
 import WebSocket from "ws";
 
 const base = new URL(process.argv[2] || "http://localhost:8080");
@@ -25,7 +26,7 @@ const api = async path => (await get(path)).json();
 /** fetch 会规范 ../ 并自动加 Cache-Control: no-cache，需要精确控制时发原始请求 */
 const rawStatus = (path, headers = {}) =>
 	new Promise((resolve, reject) => {
-		http.get({ host: base.hostname, port: base.port, path, headers }, res => {
+		(base.protocol === "https:" ? https : http).get({ host: base.hostname, port: base.port, path, headers }, res => {
 			let body = "";
 			res.on("data", chunk => (body += chunk));
 			res.on("end", () => resolve({ status: res.statusCode, body }));
@@ -45,7 +46,9 @@ class Player {
 	async open() {
 		await new Promise((resolve, reject) => this.ws.once("open", resolve).once("error", reject));
 		this.send("server", "key", [this.key, "test"]);
-		this.id = (await this.wait("roomlist"))[4];
+		const roomlist = await this.wait("roomlist");
+		this.events = roomlist[2];
+		this.id = roomlist[4];
 		return this;
 	}
 	send(...args) {
@@ -163,11 +166,16 @@ await test("联机：异常数据不影响其他人", async () => {
 	bad.ws.send("不是 JSON");
 	bad.send("server", "events", null, "wrong-key", "join"); // 上游会封禁这个连接的 IP
 	bad.send("server", "events", { utc: 1e15, day: 1, hour: 1, content: 1 }, "bad-key", "x");
+	bad.ws.send(' [ "\\u0073erver", "events", {"utc":1e15,"day":1,"hour":1,"content":1}, "bad-key", "x"]');
 	const broken = await new Player("broken-key").open();
 	broken.ws._socket.write(Buffer.from([0xff, 0xff, 0xff, 0xff]));
 	await new Promise(resolve => setTimeout(resolve, 500));
 	const good = await new Player("good-key").open();
 	assert.ok(good.id);
+	assert.deepEqual(good.events, [], "格式错误的约战不能广播给其他玩家");
+	good.send("server", "events", { utc: Date.now() + 1500, day: 1, hour: 1, content: "正常约战", nickname: "a", avatar: "caocao" }, "good-key", "create");
+	assert.equal((await good.wait("updateevents"))[1][0].content, "正常约战");
+	await new Promise(resolve => setTimeout(resolve, 1600)); // 等它过期，不留给后面的测试
 	good.ws.close();
 	bad.ws.close();
 	assert.equal((await get("/healthz")).status, 200);

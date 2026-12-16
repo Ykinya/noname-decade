@@ -97,6 +97,9 @@ async function collect(relative) {
 	return (await Promise.all(entries.map(entry => collect(`${relative}/${entry.name}`)))).flat();
 }
 
+/** --yes：用默认仓库名，直接提交到已有仓库，不再提问 */
+const yes = process.argv.includes("--yes");
+
 async function main() {
 	const useHub = process.argv.includes("--dockerhub") || process.argv.includes("--docker-file");
 	console.log("需要的令牌（输入时不显示）：");
@@ -120,11 +123,11 @@ async function main() {
 		console.log("  Docker Hub 验证通过");
 	}
 
-	const name = await ask("仓库名 [noname-decade]: ", "noname-decade");
+	const name = yes ? "noname-decade" : await ask("仓库名 [noname-decade]: ", "noname-decade");
 	const repo = `/repos/${user.login}/${name}`;
 	let info = await github("GET", repo, undefined, [404]);
 	if (info) {
-		const answer = await ask(`仓库 ${info.full_name} 已存在，把代码提交进去？(y/N): `);
+		const answer = yes ? "y" : await ask(`仓库 ${info.full_name} 已存在，把代码提交进去？(y/N): `);
 		if (answer.toLowerCase() !== "y") return console.log("已取消");
 	} else {
 		const answer = await ask("仓库公开还是私有？(public/private) [public]: ", "public");
