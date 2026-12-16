@@ -187,9 +187,10 @@ async function main() {
 		await github("POST", `${repo}/actions/workflows/build.yml/dispatches`, { ref: branch });
 		return console.log(`\n代码没有变化，已重新触发构建：${info.html_url}/actions`);
 	}
-	const commit = await github("POST", `${repo}/git/commits`, { message: "整合无名杀、联机服务端与十周年UI", tree: sha, parents: [ref.object.sha] });
+	const commit = await github("POST", `${repo}/git/commits`, { message: process.argv.includes("--skip-ci") ? "关闭定时构建 [skip ci]" : "整合无名杀、联机服务端与十周年UI", tree: sha, parents: [ref.object.sha] });
 	await github("PATCH", `${repo}/git/refs/heads/${branch}`, { sha: commit.sha });
 
+	if (process.argv.includes("--skip-ci")) return console.log("\n已提交，不触发构建");
 	console.log(`\n已提交 ${files.length} 个文件，构建已开始：${info.html_url}/actions`);
 	console.log(`构建完成后运行：docker run -d --name noname -p 8080:8080 ghcr.io/${info.full_name.toLowerCase()}:latest`);
 }

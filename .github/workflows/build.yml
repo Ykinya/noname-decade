@@ -1,8 +1,6 @@
 name: 构建镜像
 
 on:
-  schedule:
-    - cron: "23 19 * * *" # 每天北京时间 03:23
   workflow_dispatch:
   push:
     branches: [main, master]
@@ -10,7 +8,6 @@ on:
 
 permissions:
   contents: write
-  actions: write
   packages: write
 
 concurrency:
@@ -28,14 +25,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-
-      # GitHub 会停用 60 天没有提交的仓库的定时任务，每次运行时重新启用一次
-      - name: 保持定时任务启用
-        if: github.event_name == 'schedule'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/enable"
 
       - name: 探测上游版本
         id: upstream

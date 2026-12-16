@@ -1,6 +1,6 @@
 # 无名杀 · 十周年UI · Docker 版
 
-把 [无名杀](https://github.com/libnoname/noname)（客户端 + 联机服务端）和 [十周年UI](https://github.com/zziyoo/decadeUI) 整合进一个镜像，一个端口就能玩单机和联机。GitHub Actions 每天检查两个上游仓库，有新版本会自动测试、构建并发布。
+把 [无名杀](https://github.com/libnoname/noname)（客户端 + 联机服务端）和 [十周年UI](https://github.com/zziyoo/decadeUI) 整合进一个镜像，一个端口就能玩单机和联机。需要升级时在 GitHub Actions 手动运行一次，会自动获取两个上游的最新版本，测试通过后发布。
 
 ## 使用
 
@@ -48,14 +48,13 @@ location / {
 
 ## 自动构建
 
-`.github/workflows/build.yml` 每天北京时间 03:23 运行：
+没有定时任务。在 Actions 页面选「构建镜像」→ Run workflow 手动运行，或上传代码时自动运行：
 
 1. 查询两个上游的最新正式发布，写入 `versions.json`（含 sha256）。
-2. 版本没变且镜像已发布，就直接结束。
-3. 构建镜像，启动容器，跑接口测试，再用真实浏览器打一局单机和一局双人联机。
-4. 全部通过才发布 amd64 / arm64 镜像，并提交新的 `versions.json`。
+2. 构建镜像，启动容器，跑接口测试，再用真实浏览器打一局单机和一局双人联机。
+3. 全部通过才发布 amd64 / arm64 镜像，并提交新的 `versions.json`。
 
-新版无名杀和十周年UI 不兼容时测试会失败，`latest` 保持在上一个可用版本，第二天自动重试。
+新版无名杀和十周年UI 不兼容时测试会失败，`latest` 保持在上一个可用版本。
 
 镜像发布在 ghcr.io。新建的镜像包默认私有，需要在 GitHub 的包设置里改成公开，别人才能免登录拉取。想同时发布到 Docker Hub，运行下面的脚本时加 `--dockerhub`。
 
