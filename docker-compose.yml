@@ -1,0 +1,15 @@
+services:
+  noname:
+    image: ghcr.io/${GITHUB_OWNER:?请设置 GITHUB_OWNER 为小写的 GitHub 用户名}/noname-decade:latest
+    container_name: noname
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # 改成 1 后任何能打开网页的人都能往服务器写文件，只适合自己用的内网环境
+      FS_WRITE: "0"
+    volumes:
+      - noname-data:/data
+
+volumes:
+  noname-data:

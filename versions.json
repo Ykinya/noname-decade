@@ -1,0 +1,16 @@
+{
+	"noname": {
+		"repo": "libnoname/noname",
+		"tag": "v1.11.6.2",
+		"version": "1.11.6.2",
+		"url": "https://github.com/libnoname/noname/releases/download/v1.11.6.2/noname.full.zip",
+		"sha256": "695dbac559aa07da0f57b554cd7dfb81d8ad55fc544daefc9cbf16d49927dd04"
+	},
+	"decadeUI": {
+		"repo": "zziyoo/decadeUI",
+		"tag": "v1.5.2",
+		"version": "1.5.2",
+		"url": "https://github.com/zziyoo/decadeUI/releases/download/v1.5.2/UI-1.5.2.zip",
+		"sha256": "2953a6540a0c495b8877918ba2b6bb383e21d181fb4c33de63697610bc3a2b7e"
+	}
+}

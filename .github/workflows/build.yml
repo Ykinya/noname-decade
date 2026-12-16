@@ -1,0 +1,140 @@
+name: 构建镜像
+
+on:
+  schedule:
+    - cron: "23 19 * * *" # 每天北京时间 03:23
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: write
+  actions: write
+  packages: write
+
+concurrency:
+  group: build
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # GitHub 会停用 60 天没有提交的仓库的定时任务，每次运行时重新启用一次
+      - name: 保持定时任务启用
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/enable"
+
+      - name: 探测上游版本
+        id: upstream
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-upstream.mjs
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # 可选：仓库设置里配了 DOCKERHUB_USERNAME 才会同时发布到 Docker Hub
+      - uses: docker/login-action@v4
+        if: env.DOCKERHUB_USERNAME != ''
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 除了比较版本，还检查镜像是否真的发布过，这样上次构建失败的话第二天会自动重试
+      - name: 判断是否需要构建
+        id: plan
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+          CHANGED: ${{ steps.upstream.outputs.changed }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          {
+            echo "tags<<EOF"
+            for tag in latest "${TAG%%-ui*}" "$TAG"; do
+              echo "$IMAGE:$tag"
+              if [[ -n "$DOCKERHUB_USERNAME" ]]; then echo "$DOCKERHUB_USERNAME/${IMAGE##*/}:$tag"; fi
+            done
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != schedule || "$CHANGED" == true ]] || ! docker manifest inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "### 构建 $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "### 已是最新：$TAG" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.plan.outputs.build == 'true'
+
+      - name: 构建测试镜像
+        if: steps.plan.outputs.build == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: noname:test
+
+      - name: 测试镜像
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          npm ci --no-fund --no-audit
+          docker run -d --name ro -p 8080:8080 noname:test
+          docker run -d --name rw -p 8081:8080 -e FS_WRITE=1 noname:test
+          for port in 8080 8081; do
+            curl -fsS --retry 20 --retry-delay 1 --retry-all-errors "http://localhost:$port/healthz"
+            node test/smoke.mjs "http://localhost:$port"
+          done
+          # 用普通域名走 HTTP，和大多数人的部署方式一致
+          echo "127.0.0.1 noname.test" | sudo tee -a /etc/hosts
+          node test/browser.mjs http://noname.test:8080
+
+      - name: 输出容器日志
+        if: failure()
+        run: docker logs ro; docker logs rw
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screenshots
+          path: test/output
+          if-no-files-found: ignore
+
+      - name: 发布镜像
+        if: steps.plan.outputs.build == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.plan.outputs.tags }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - name: 提交新版本号
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add versions.json
+          git commit -m "升级到 $TAG"
+          git pull --rebase
+          git push
