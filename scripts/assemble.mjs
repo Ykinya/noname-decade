@@ -171,6 +171,17 @@ await fs.rm(extensionDir, { recursive: true, force: true });
 await fs.mkdir(path.dirname(extensionDir), { recursive: true });
 await fs.rename(staging, extensionDir);
 
+// 断线重连时如果正在询问无懈可击，事件里没有牌的信息，十周年UI 会报错，这里改为显示通用提示。
+// 找不到匹配说明上游可能已经修复，不影响构建。
+const promptFile = path.join(extensionDir, "src/ui/cardPrompt.js");
+const promptCode = await fs.readFile(promptFile, "utf8").catch(() => "");
+const promptFixed = promptCode.replace(
+	/(\w+)=>\{const (\w+)=\1\.getParent\?\.\(\),(\w+)=\2\?\._info_map,/,
+	(match, event) => match.replace("{const ", `{if(!${event}.getParent?.()?._info_map)return[{text:"是否使用"},{text:"无懈可击",style:"phase"},{text:"？"}];const `)
+);
+if (promptFixed !== promptCode) await fs.writeFile(promptFile, promptFixed);
+else console.warn("十周年UI 的无懈可击提示没有匹配到，跳过修补");
+
 // 4. 默认启用十周年UI（只影响新玩家，玩家自己的设置优先）
 const configFile = path.join(work, "game/config.json");
 const config = JSON.parse(await fs.readFile(configFile, "utf8"));
