@@ -3,7 +3,7 @@
  * 镜像默认发布到 ghcr.io；加 --dockerhub 或 --docker-file 时同时配置 Docker Hub。
  * 令牌只在本机输入，不回显，不写入任何文件；Docker Hub 令牌加密后存为仓库 Secret。
  */
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -56,6 +56,7 @@ async function readToken(option, pattern, question) {
 	const index = process.argv.indexOf(option);
 	if (index === -1) return askHidden(question);
 	const file = process.argv[index + 1];
+	if (process.argv.includes("--wait")) await ask(`按回车，从 ${file} 读取令牌: `);
 	const found = (await readFile(file, "utf8")).replaceAll("\0", "").match(pattern);
 	if (found) {
 		console.log(`${question}已从 ${file} 读取`);
@@ -80,7 +81,7 @@ async function github(method, url, body, allow = []) {
 	if (allow.includes(response.status)) return null;
 	const data = await response.json().catch(() => ({}));
 	if (response.status === 403 && /not accessible by personal access token/i.test(data.message)) {
-		throw new Error("GitHub 令牌权限不足。细粒度令牌需要对该仓库有 Contents 和 Workflows 的读写权限；经典令牌需要 repo 和 workflow");
+		throw new Error("GitHub 令牌权限不足。细粒度令牌需要对该仓库有 Contents、Workflows、Actions 的读写权限，配置 Docker Hub 还需要 Secrets 和 Variables；经典令牌需要 repo 和 workflow");
 	}
 	if (!response.ok) throw new Error(`GitHub ${method} ${url}: HTTP ${response.status} ${data.message ?? ""}`);
 	return data;
@@ -112,6 +113,8 @@ async function main() {
 
 	let hubUser, hubToken;
 	if (useHub) {
+		// 先确认 GitHub 令牌能改仓库设置，免得填完 Docker Hub 信息才报错
+		for (const kind of ["secrets", "variables"]) await github("GET", `/repos/${user.login}/noname-decade/actions/${kind}`, undefined, [404]);
 		hubUser = (await ask("Docker Hub 用户名: ")).toLowerCase();
 		hubToken = await readToken("--docker-file", /\bdckr_(?:pat|oat)_[\w-]{20,}/, "Docker Hub 令牌: ");
 		const hub = await fetch("https://hub.docker.com/v2/auth/token", {
@@ -120,7 +123,12 @@ async function main() {
 			body: JSON.stringify({ identifier: hubUser, secret: hubToken }),
 		});
 		if (!hub.ok) throw new Error(`Docker Hub 登录失败: HTTP ${hub.status}`);
-		console.log("  Docker Hub 验证通过");
+		const scope = await fetch(`https://auth.docker.io/token?service=registry.docker.io&scope=repository:${hubUser}/noname-decade:pull,push`, {
+			headers: { Authorization: `Basic ${Buffer.from(`${hubUser}:${hubToken}`).toString("base64")}` },
+		}).then(r => r.json()).catch(() => ({}));
+		const access = scope.token ? JSON.parse(Buffer.from(scope.token.split(".")[1], "base64url").toString()).access ?? [] : [];
+		if (!access.some(item => item.actions?.includes("push"))) throw new Error("这个 Docker Hub 令牌没有写入权限，请新建一个 Read & Write 权限的令牌");
+		console.log("  Docker Hub 验证通过，有写入权限");
 	}
 
 	const name = yes ? "noname-decade" : await ask("仓库名 [noname-decade]: ", "noname-decade");
@@ -174,15 +182,21 @@ async function main() {
 		tree.push({ path: file, mode: "100644", type: "blob", sha: blob.sha });
 	}
 	const { sha } = await github("POST", `${repo}/git/trees`, { base_tree: parent.tree.sha, tree });
-	if (sha === parent.tree.sha) return console.log("代码没有变化");
+	if (sha === parent.tree.sha) {
+		if (!useHub) return console.log("代码没有变化");
+		await github("POST", `${repo}/actions/workflows/build.yml/dispatches`, { ref: branch });
+		return console.log(`\n代码没有变化，已重新触发构建：${info.html_url}/actions`);
+	}
 	const commit = await github("POST", `${repo}/git/commits`, { message: "整合无名杀、联机服务端与十周年UI", tree: sha, parents: [ref.object.sha] });
 	await github("PATCH", `${repo}/git/refs/heads/${branch}`, { sha: commit.sha });
 
-	console.log(`\n已提交 ${files.length} 个文件，首次构建已开始：${info.html_url}/actions`);
+	console.log(`\n已提交 ${files.length} 个文件，构建已开始：${info.html_url}/actions`);
 	console.log(`构建完成后运行：docker run -d --name noname -p 8080:8080 ghcr.io/${info.full_name.toLowerCase()}:latest`);
 }
 
-main().catch(error => {
+main().catch(async error => {
 	console.error(`\n失败：${error.message}`);
+	// 只记录报错文字，不含任何令牌，方便排查
+	await writeFile(path.join(root, "setup-error.log"), `${new Date().toISOString()} ${error.message}\n`).catch(() => {});
 	process.exitCode = 1;
 });

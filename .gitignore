@@ -2,3 +2,5 @@ node_modules/
 dist/
 .cache/
 test/output/
+setup-error.log
+*.cmd
