@@ -36,6 +36,8 @@ async function open(name, url = base) {
 	page.on("console", message => {
 		if (message.type() === "error" && /(扩展|武将包)《.*加载失败|出现错误/.test(message.text())) problems.push(`控制台: ${message.text()}`);
 	});
+	// 欢迎窗口弹出的时机取决于机器快慢，任何操作前只要它挡着就先关掉
+	await page.addLocatorHandler(page.locator(".decade-welcome-overlay"), () => page.mouse.click(60, 600));
 	const player = { name, page, problems, missing };
 	player.shot = step => page.screenshot({ path: `${output}${name}-${step}.png` });
 	await page.goto(url, { waitUntil: "load" });
@@ -183,6 +185,11 @@ for (const [name, run] of Object.entries(tests)) {
 			break;
 		} catch (error) {
 			console.error(`  失败  ${name}（第 ${attempt} 次）\n`, error);
+			// 写成 GitHub 注释，不用登录也能看到失败原因
+			if (process.env.GITHUB_ACTIONS) {
+				const text = `${name} 第 ${attempt} 次: ${error.stack || error}`.slice(0, 3000);
+				console.log(`::error::${text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`);
+			}
 			if (attempt === ATTEMPTS) process.exitCode = 1;
 			for (const [c, context] of browser.contexts().entries()) {
 				for (const page of context.pages()) await page.screenshot({ path: `${output}${name}-fail-${attempt}-${c}.png` }).catch(() => {});
